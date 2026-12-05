@@ -1,82 +1,140 @@
 # Compilador de Casos de Uso
 
-Trabalho da disciplina de **Compiladores**.
+Trabalho da disciplina de **Compiladores**, POLI/UPE, orientado pelo professor Luis Carlos de Sousa Menezes.
 
-O compilador recebe uma descrição de sistema em **português controlado** (independente de tecnologia) e gera um **diagrama de casos de uso em PlantUML** (dependente de tecnologia), com renderização em SVG e uma interface web feita em Flask.
+A linguagem de domínio específico automatiza a criação e a manutenção de diagramas UML de casos de uso. Um programa pode compartilhar declarações de atores e casos de uso entre vários diagramas. Cada bloco gera seu próprio PlantUML e SVG.
+
+## Executar no Google Colab
+
+1. Faça upload de [Compilador_Casos_de_Uso_FINAL.ipynb](Compilador_Casos_de_Uso_FINAL.ipynb) em **Arquivo > Fazer upload de notebook**.
+2. Selecione **Ambiente de execução > Executar tudo**. A primeira célula instala as dependências do Colab e baixa o PlantUML.
+3. Confira a árvore sintática, os resultados dos testes e os dois SVGs exibidos no notebook.
+4. Na última célula, clique em **Compilar**. Use o seletor para alternar entre diagramas, ou clique em um diagnóstico para selecionar a linha do código. A interface permite copiar o PlantUML e baixar o SVG do diagrama selecionado.
 
 ## Equipe
 
-| Fase | Responsável | Seção do notebook |
-| --- | --- | --- |
-| Análise léxica e sintática | Ryan | 1 e 2 |
-| Tabela de símbolos e modelo intermediário | Isa | 3 |
-| Verificação semântica | Miguel | 4 |
-| Gerador PlantUML + renderização | equipe | 5 |
-| API Flask + front | Lays / equipe | 8 |
+| Fase | Responsável original | Responsabilidade |
+|---|---|---|
+| Análise léxica e sintática | Ryan | Gramática e árvore sintática |
+| Tabela e modelo intermediário | Isabella | Símbolos globais e relações por diagrama |
+| Verificação semântica | Miguel | Erros S01–S06 e avisos W01–W03 |
+| PlantUML e renderização | Equipe | Um desenho por diagrama |
+| API e interface | Lays / equipe | Integração, seleção e visualização dos diagramas |
 
-## Linguagem de entrada
+## Linguagem
 
+As declarações `ATORES` e `CASOS` valem para todo o programa, inclusive quando aparecem depois de um bloco `DIAGRAMA`. As relações, a detecção de repetição e os ciclos de inclusão são avaliados dentro de cada diagrama. Casos citados nas relações podem ser inferidos.
+
+### Estruturas da linguagem
+
+| Estrutura | Descrição |
+|---|---|
+| `ATORES` | Declara os atores do sistema. |
+| `CASOS` | Declara os casos de uso. |
+| `DIAGRAMA` | Define um diagrama independente. |
+| `-->` | Representa uma associação. |
+| `---` | Representa uma associação. |
+| `inclui` | Representa uma relação de inclusão (include). |
+| `extende` | Representa uma relação de extensão (extend). |
+| `herda` | Representa uma relação de generalização entre atores. |
+| `#` | Indica um comentário até o final da linha. |
+| `{ }` | Delimita os blocos do programa e dos diagramas. |
+| `;` | Finaliza uma declaração global. |
+
+As palavras-chave diferenciam maiúsculas de minúsculas. Os nomes ficam entre aspas duplas e podem conter espaços e acentos. A declaração de casos é opcional quando eles podem ser inferidos pelas relações.
+
+## 5. Exemplos de programas
+
+### Exemplo 1 — Múltiplos diagramas
+
+```text
+{
+    ATORES "Cliente", "Vendedor", "Gerente";
+    CASOS "Realizar pagamento", "Consultar produtos";
+
+    DIAGRAMA "Compras" {
+        "Cliente" --> "Realizar pagamento"
+        "Vendedor" --- "Consultar produtos"
+        "Gerente" herda "Vendedor"
+    }
+
+    DIAGRAMA "Atendimento" {
+        "Cliente" --> "Consultar produtos"
+    }
+}
 ```
-Sistema Loja.                            # primeira frase: nome do sistema
-Cliente é um ator.                       # atores devem ser declarados
-"Realizar pagamento" é um caso de uso.   # opcional: casos podem ser implícitos
-Cliente realiza Comprar.                 # associação ator -> caso
-Comprar inclui "Realizar pagamento".     # <<include>>
-Cupom estende Comprar.                   # <<extend>>
+
+Nesse exemplo, são gerados dois diagramas independentes: Compras e Atendimento.
+
+`ATORES` e `CASOS` são declarações globais compartilhadas. Cada `DIAGRAMA` possui suas próprias relações.
+
+### Exemplo 2 — Inclusão e extensão
+
+```text
+{
+    ATORES "Cliente";
+    CASOS "Comprar", "Pagar", "Aplicar cupom";
+
+    DIAGRAMA "Loja" {
+        "Cliente" --> "Comprar"
+        "Comprar" inclui "Pagar"
+        "Aplicar cupom" extende "Comprar"
+    }
+}
 ```
 
-- Palavras-chave aceitam maiúsculas/minúsculas e `e` sem acento.
-- Nomes com espaço vão entre aspas.
-- `#` inicia um comentário.
+Nesse exemplo, o caso de uso Comprar inclui obrigatoriamente o caso Pagar, enquanto Aplicar cupom representa uma extensão de Comprar.
+
+### Exemplo 3 — Programa com erro semântico
+
+```text
+{
+    ATORES "Cliente";
+    CASOS "Comprar";
+
+    DIAGRAMA "Loja" {
+        "Funcionario" --> "Comprar"
+    }
+}
+```
+
+O compilador deve identificar um erro semântico, pois o ator Funcionario não foi declarado.
 
 ## Fases do compilador
 
-1. **Léxica:** rejeita caracteres que não pertencem à linguagem (`L01`).
-2. **Sintática:** gramática em [Lark](https://github.com/lark-parser/lark). Gera os erros `E01` (frase fora da gramática) e `E02` (falta `Sistema <Nome>.`).
-3. **Tabela de símbolos e modelo:** dois passes na árvore. O primeiro registra as declarações e as relações; o segundo cria os casos implícitos.
-4. **Semântica:** erros `S01` a `S06` e avisos `W01` a `W03`.
-5. **Geração:** o modelo vira PlantUML, e o PlantUML (Java) desenha o SVG localmente.
+1. O Lark reconhece os tokens e aplica a gramática LALR para gerar uma árvore sintática.
+2. Duas passagens recursivas registram declarações e relações, depois inferem os casos de uso implícitos.
+3. A verificação semântica valida declarações, tipos e relações. Erros interrompem a compilação. Avisos permitem gerar os diagramas.
+4. O gerador traduz cada diagrama para PlantUML. O PlantUML e o Graphviz renderizam o SVG.
 
-### Códigos de erro e aviso
-
-| Código | Regra |
-| --- | --- |
+| Código | Diagnóstico |
+|---|---|
 | L01 | Caractere inválido |
-| E01 | Frase fora da gramática / frase incompleta |
-| E02 | Falta `Sistema <Nome>.` na primeira frase |
-| S01 | Nome declarado duas vezes |
-| S02 | Mesmo nome declarado como ator e como caso |
-| S03 | Quem realiza não é ator declarado |
-| S04 | Ator usado onde se espera caso de uso |
-| S05 | Caso inclui ou estende a si mesmo |
-| S06 | Ciclo de inclusão |
-| W01 | Relação repetida (aviso) |
-| W02 | Ator sem nenhum caso (aviso) |
-| W03 | Caso solto, sem ator nem inclui/estende (aviso) |
+| E01 | Programa fora da gramática |
+| S01 | Nome declarado mais de uma vez com o mesmo tipo |
+| S02 | Nome declarado como ator e como caso de uso |
+| S03 | Falta um ator declarado em uma associação ou herança |
+| S04 | Tipo de símbolo incompatível com a relação |
+| S05 | Caso inclui ou estende a si próprio, ou ator herda de si próprio |
+| S06 | Ciclo de inclusão no diagrama |
+| W01 | Relação repetida no diagrama |
+| W02 | Ator declarado sem participação em relações |
+| W03 | Caso de uso declarado sem participação em relações |
+| G01 | Falha na renderização SVG |
 
-## Como executar
+## Executar localmente
 
-### No Google Colab (recomendado)
-
-1. Abra `Compilador_Casos_de_Uso.ipynb` no Colab.
-2. Use **Ambiente de execução > Executar tudo**.
-3. A última célula abre a interface web dentro do notebook.
-
-### Localmente
-
-Requisitos: Python 3.10+, Java e Graphviz.
+Instale Python 3.10+, Java e Graphviz, com `java` e `dot` no PATH. Salve o [JAR do PlantUML usado no Colab](https://repo.maven.apache.org/maven2/net/sourceforge/plantuml/plantuml/1.2025.4/plantuml-1.2025.4.jar) como `plantuml.jar` no diretório de execução do notebook. Também é possível apontar para o JAR pela variável de ambiente `PLANTUML_JAR`.
 
 ```bash
-pip install -r requirements.txt
-wget -O plantuml.jar https://github.com/plantuml/plantuml/releases/latest/download/plantuml.jar
-jupyter notebook Compilador_Casos_de_Uso.ipynb
+python -m pip install -r requirements.txt notebook
+python -m notebook Compilador_Casos_de_Uso_FINAL.ipynb
 ```
 
-Fora do Colab, a interface fica em `http://localhost:5000`.
+Execute as células em ordem. A última abre o servidor em `http://localhost:5000`.
 
-## API
+## API Flask
 
-| Método | Rota | Descrição |
-| --- | --- | --- |
-| `GET` | `/` | Página com editor, lista de erros e diagrama |
-| `POST` | `/compilar` | Recebe `{"codigo": "..."}` e devolve `{"ok", "plantuml", "svg", "erros", "avisos"}` |
+- `GET /` serve o editor.
+- `POST /compilar` recebe `{"codigo": "..."}`. A resposta inclui `ok`, `diagramas`, `erros` e `avisos`. Cada diagrama tem `nome`, `plantuml` e `svg`. Os campos `plantuml` e `svg` no nível superior correspondem ao primeiro diagrama, quando houver.
+- Diagnósticos têm `codigo`, `fase`, `severidade`, `linha`, `coluna` e `mensagem`. Uma requisição bem formada retorna HTTP 200, inclusive se a compilação emitir diagnósticos. Um corpo inválido retorna HTTP 400.
